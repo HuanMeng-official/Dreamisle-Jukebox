@@ -24,7 +24,7 @@ public final class DreamisleControlScreen extends Screen {
 	private static final Identifier MUSIC_NOTES_ICON =
 		Identifier.withDefaultNamespace("icon/music_notes");
 
-	private static final int CARD_W = 320;
+	private static final int CARD_W = 332;
 	private static final int CARD_H = 216;
 
 	private final JukeboxConfig config;
@@ -108,14 +108,14 @@ public final class DreamisleControlScreen extends Screen {
 			new VolumeSlider(innerX + 160, ctrlY, innerW - 160, 20, snap.volume())
 		);
 
-		// HUD 选项行（全部使用原版 20px 按钮，均匀铺满 innerW = 292）
+		// HUD 选项行（5 个原版 20px 按钮均匀铺满 innerW = 304）
 		int optY = cardY + 152;
 		addRenderableWidget(
 			Button.builder(hudToggleLabel(), b -> {
 				config.hudEnabled = !config.hudEnabled;
 				config.save();
 				b.setMessage(hudToggleLabel());
-			}).bounds(innerX, optY, 52, 20).build()
+			}).bounds(innerX, optY, 56, 20).build()
 		);
 
 		addRenderableWidget(
@@ -123,7 +123,7 @@ public final class DreamisleControlScreen extends Screen {
 				config.hudPosition = config.hudPosition.next();
 				config.save();
 				b.setMessage(hudPosLabel());
-			}).bounds(innerX + 56, optY, 60, 20).build()
+			}).bounds(innerX + 60, optY, 60, 20).build()
 		);
 
 		addRenderableWidget(
@@ -131,7 +131,15 @@ public final class DreamisleControlScreen extends Screen {
 				config.toggleLyricLines();
 				config.save();
 				b.setMessage(lyricLinesLabel());
-			}).bounds(innerX + 120, optY, 60, 20).build()
+			}).bounds(innerX + 124, optY, 60, 20).build()
+		);
+
+		addRenderableWidget(
+			Button.builder(translationLabel(), b -> {
+				config.showTranslation = !config.showTranslation;
+				config.save();
+				b.setMessage(translationLabel());
+			}).bounds(innerX + 188, optY, 60, 20).build()
 		);
 
 		addRenderableWidget(
@@ -139,19 +147,21 @@ public final class DreamisleControlScreen extends Screen {
 				config.showTrackToast = !config.showTrackToast;
 				config.save();
 				b.setMessage(toastLabel());
-			}).bounds(innerX + 184, optY, 52, 20).build()
+			}).bounds(innerX + 252, optY, innerW - 252, 20).build()
 		);
 
+		// 原版底部操作行：「重连」+「完成」
+		int footerY = cardY + CARD_H - 30;
+		int totalFooterW = 86 + 8 + 116;
+		int footerX = cardX + (CARD_W - totalFooterW) / 2;
 		addRenderableWidget(
 			Button.builder(Component.translatable("screen.dreamislejukebox.reconnect"), b -> client.reconnect())
-				.bounds(innerX + 240, optY, innerW - 240, 20)
+				.bounds(footerX, footerY, 86, 20)
 				.build()
 		);
-
-		// 原版底部「完成」按钮
 		addRenderableWidget(
 			Button.builder(CommonComponents.GUI_DONE, b -> onClose())
-				.bounds(cardX + (CARD_W - 100) / 2, cardY + CARD_H - 30, 100, 20)
+				.bounds(footerX + 94, footerY, 116, 20)
 				.build()
 		);
 
@@ -398,6 +408,12 @@ public final class DreamisleControlScreen extends Screen {
 	private Component lyricLinesLabel() {
 		return Component.translatable(
 			config.lyricLines == 4 ? "screen.dreamislejukebox.lines.4" : "screen.dreamislejukebox.lines.2"
+		);
+	}
+
+	private Component translationLabel() {
+		return Component.translatable(
+			config.showTranslation ? "screen.dreamislejukebox.translation.on" : "screen.dreamislejukebox.translation.off"
 		);
 	}
 

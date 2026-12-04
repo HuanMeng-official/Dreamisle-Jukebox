@@ -83,12 +83,36 @@ public final class DreamisleLinkClient {
 	}
 
 	public void shutdown() {
+		shutdown(false);
+	}
+
+	public void shutdown(boolean pauseBeforeClose) {
 		stopped.set(true);
 		cancelScheduledReconnect();
+		if (pauseBeforeClose) {
+			sendPauseSyncOnExit();
+		}
 		closeActiveSocket();
 		snapshotRef.set(PlayerSnapshot.DISCONNECTED);
 		coverCache.clear();
 		executor.shutdownNow();
+	}
+
+	private void sendPauseSyncOnExit() {
+		WebSocket ws = socketRef.get();
+		if (ws == null) return;
+		try {
+			// 等待当前在途发送帧完成（最多 150ms），避免并发 sendText 冲突
+			long waitDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(150);
+			while (sendInProgress.get() && System.nanoTime() < waitDeadline) {
+				Thread.sleep(5);
+			}
+			sendQueue.clear();
+			String payload = "{\"type\":\"cmd\",\"action\":\"pause\"}";
+			ws.sendText(payload, true).get(350, TimeUnit.MILLISECONDS);
+		} catch (Exception e) {
+			DreamisleJukebox.LOGGER.debug("Failed to send pause on exit: {}", e.getMessage());
+		}
 	}
 
 	public void sendToggle() {

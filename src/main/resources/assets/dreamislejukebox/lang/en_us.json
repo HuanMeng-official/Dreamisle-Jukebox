@@ -21,6 +21,8 @@
   "screen.dreamislejukebox.mode.shuffle": "Shuf",
   "screen.dreamislejukebox.lines.4": "Lines: 4",
   "screen.dreamislejukebox.lines.2": "Lines: 2",
+  "screen.dreamislejukebox.translation.on": "Trans: On",
+  "screen.dreamislejukebox.translation.off": "Trans: Off",
   "screen.dreamislejukebox.toast.on": "Banner: On",
   "screen.dreamislejukebox.toast.off": "Banner: Off"
 }

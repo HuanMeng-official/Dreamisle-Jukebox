@@ -6,7 +6,7 @@
 
 - **游戏内唱片与歌词 HUD**：
   - 全透明无底框悬浮设计，默认停靠 **右上角**，支持一键切换 **左上角 / 右上角**。
-  - 角落展示 `96×96` **旋转黑胶唱片**（后台合成 192×192 高清黑胶圆标，播放时平缓旋转、暂停时定格；无封面时显示原版音乐唱片物品图标），旁边紧邻**右对齐**的实时歌词。
+  - 角落展示 `96×96` **旋转黑胶唱片**（后台合成 192×192 高清黑胶圆标，播放时平缓旋转、暂停时定格；无封面时显示原版音乐唱片物品图标），旁边紧邻随角落自适应对齐的实时歌词（左上角居左、右上角居右）。
   - 支持 **四行 / 双行歌词模式切换**（默认四行：上一句 + 逐字卡拉 OK 当前句 + 译文/下一句 + 下一句/下下句），以及切歌后 4.5 秒原版暖金色曲目提示。
   - 在按下 `F1` 隐藏 HUD 或打开播控面板时自动隐藏，不遮挡画面。
 - **原版画风无暂停播控面板（`M`）**：
@@ -55,7 +55,9 @@
   "hudEnabled": true,
   "hudPosition": "TOP_RIGHT",
   "lyricLines": 4,
-  "showTrackToast": true
+  "showTranslation": true,
+  "showTrackToast": true,
+  "pauseOnExit": true
 }
 ```
 
@@ -67,7 +69,9 @@
 | `hudEnabled` | `boolean` | `true` | 是否显示游戏内唱片与歌词 HUD |
 | `hudPosition` | `"TOP_LEFT" \| "TOP_RIGHT"` | `"TOP_RIGHT"` | HUD 停靠角落（左上角 / 右上角） |
 | `lyricLines` | `2 \| 4` | `4` | HUD 显示歌词行数（可在播控面板一键切换双行 / 四行） |
+| `showTranslation` | `boolean` | `true` | 是否在 HUD 显示歌词翻译（可在播控面板一键开关） |
 | `showTrackToast` | `boolean` | `true` | 切歌后 4.5 秒是否以原版金色高亮曲名 |
+| `pauseOnExit` | `boolean` | `true` | 退出 Minecraft 时自动向 Dreamisle 发送暂停播放指令 |
 
 > 修改 `host`、`port` 或 `token` 后，可在游戏内按 `M` 打开播控面板点击 **「重连」** 立即生效。
 

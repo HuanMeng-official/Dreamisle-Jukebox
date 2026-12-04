@@ -79,8 +79,7 @@ public final class DreamisleHudRenderer {
 		int discY = MARGIN_Y;
 		renderVinylDisc(graphics, discX, discY, DISC_SIZE);
 
-		// 计算所有行的实际渲染宽度与整块右边界（无论左上还是右上，歌词文本统一居右对齐）
-		int maxLineW = 0;
+		// 计算所有行的实际渲染宽度（左上角贴唱片居左对齐，右上角贴唱片居右对齐）
 		List<HudLine> prepared = new ArrayList<>(lines.size());
 		int[] widths = new int[lines.size()];
 		for (int i = 0; i < lines.size(); i++) {
@@ -93,13 +92,10 @@ public final class DreamisleHudRenderer {
 			int w = useKaraoke ? measureWordsWidth(font, snap.lyricWords()) : font.width(trimmed);
 			prepared.add(new HudLine(trimmed, raw.color(), useKaraoke));
 			widths[i] = w;
-			if (w > maxLineW) maxLineW = w;
 		}
 
-		int textBlockW = Math.max(100, Math.min(MAX_TEXT_WIDTH, maxLineW));
-		int textRight = alignRight
-			? (discX - GAP)
-			: Math.min(sw - MARGIN_X, discX + DISC_SIZE + GAP + textBlockW);
+		int textLeft = discX + DISC_SIZE + GAP;
+		int textRight = discX - GAP;
 
 		int totalH = (prepared.size() - 1) * LINE_STEP + font.lineHeight;
 		int startY = discY + (DISC_SIZE - totalH) / 2;
@@ -108,7 +104,7 @@ public final class DreamisleHudRenderer {
 			HudLine line = prepared.get(i);
 			if (line.text().isEmpty() && !line.karaoke()) continue;
 			int y = startY + i * LINE_STEP;
-			int x = textRight - widths[i];
+			int x = alignRight ? (textRight - widths[i]) : textLeft;
 			if (line.karaoke()) {
 				renderKaraokeLine(graphics, font, snap, x, y);
 			} else {
@@ -144,24 +140,37 @@ public final class DreamisleHudRenderer {
 			if (showTrackBanner) {
 				out.add(new HudLine(trackBanner, 0xFFFFFF55, false));
 			} else {
-				String second = !snap.lyricSecondText().isBlank()
-					? snap.lyricSecondText()
-					: (!snap.lyricNextText().isBlank() ? snap.lyricNextText() : snap.trackTitle());
+				String trans = config.showTranslation && snap.lyricTranslation() != null
+					? snap.lyricTranslation()
+					: "";
+				String next = snap.lyricNextText() == null ? "" : snap.lyricNextText();
+				String second;
+				if (!trans.isBlank()) {
+					second = trans;
+				} else if (!next.isBlank()) {
+					second = next;
+				} else if (config.showTranslation && !snap.lyricSecondText().isBlank()) {
+					second = snap.lyricSecondText();
+				} else {
+					second = snap.trackTitle();
+				}
 				out.add(new HudLine(second, 0xFFD0D0D0, false));
 			}
 			return out;
 		}
 
 		// 四行模式：
-		// - 有翻译：上一句 / 当前句(卡拉OK) / 当前译文 / 下一句
-		// - 无翻译：上一句 / 当前句(卡拉OK) / 下一句 / 下下句
+		// - 开启翻译且存在译文：上一句 / 当前句(卡拉OK) / 当前译文 / 下一句
+		// - 关闭翻译或无译文：上一句 / 当前句(卡拉OK) / 下一句 / 下下句
 		String prev = snap.lyricPrevText() == null ? "" : snap.lyricPrevText();
-		String trans = snap.lyricTranslation() == null ? "" : snap.lyricTranslation();
+		String trans = config.showTranslation && snap.lyricTranslation() != null
+			? snap.lyricTranslation()
+			: "";
 		String next = snap.lyricNextText() == null ? "" : snap.lyricNextText();
 		String next2 = snap.lyricNext2Text() == null ? "" : snap.lyricNext2Text();
 
 		// 兼容旧版未传扩展字段时，从 secondText 回退
-		if (trans.isBlank() && next.isBlank() && !snap.lyricSecondText().isBlank()) {
+		if (trans.isBlank() && next.isBlank() && config.showTranslation && !snap.lyricSecondText().isBlank()) {
 			next = snap.lyricSecondText();
 		}
 

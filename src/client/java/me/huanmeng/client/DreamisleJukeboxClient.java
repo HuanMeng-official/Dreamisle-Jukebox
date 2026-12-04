@@ -77,7 +77,7 @@ public class DreamisleJukeboxClient implements ClientModInitializer {
 			}
 		});
 
-		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> linkClient.shutdown());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> linkClient.shutdown(config.pauseOnExit));
 		linkClient.start();
 	}
 }

@@ -31,7 +31,11 @@ public final class JukeboxConfig {
 	public HudPosition hudPosition = HudPosition.TOP_RIGHT;
 	/** HUD 歌词行数：支持 2（双行）或 4（四行，默认） */
 	public int lyricLines = 4;
+	/** HUD 是否显示翻译行 */
+	public boolean showTranslation = true;
 	public boolean showTrackToast = true;
+	/** 游戏退出时自动向 Dreamisle 发送暂停播放指令 */
+	public boolean pauseOnExit = true;
 
 	public static JukeboxConfig load() {
 		if (!Files.exists(CONFIG_PATH)) {

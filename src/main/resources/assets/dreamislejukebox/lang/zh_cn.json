@@ -21,6 +21,8 @@
   "screen.dreamislejukebox.mode.shuffle": "随机",
   "screen.dreamislejukebox.lines.4": "歌词: 四行",
   "screen.dreamislejukebox.lines.2": "歌词: 双行",
+  "screen.dreamislejukebox.translation.on": "翻译: 开",
+  "screen.dreamislejukebox.translation.off": "翻译: 关",
   "screen.dreamislejukebox.toast.on": "切歌: 开",
   "screen.dreamislejukebox.toast.off": "切歌: 关"
 }
