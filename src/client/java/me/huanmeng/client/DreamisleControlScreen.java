@@ -1,18 +1,30 @@
 package me.huanmeng.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /**
- * Dreamisle 风格游戏内轻透播控面板（按热键呼出，不暂停联机游戏）：
- * 展示实时封面、曲目、当前歌词、可拖动进度条与音量条、播放模式及 HUD 快捷开关。
+ * 原版 Minecraft 风格游戏内播控界面（按热键呼出，不暂停联机游戏）：
+ * 全部采用原版 popup/background、widget/slot_frame、icon/music_notes、Button 与 AbstractSliderButton。
  */
 public final class DreamisleControlScreen extends Screen {
-	private static final int CARD_W = 316;
+	private static final Identifier POPUP_BG =
+		Identifier.withDefaultNamespace("popup/background");
+	private static final Identifier SLOT_FRAME =
+		Identifier.withDefaultNamespace("widget/slot_frame");
+	private static final Identifier MUSIC_NOTES_ICON =
+		Identifier.withDefaultNamespace("icon/music_notes");
+
+	private static final int CARD_W = 320;
 	private static final int CARD_H = 216;
 
 	private final JukeboxConfig config;
@@ -21,24 +33,12 @@ public final class DreamisleControlScreen extends Screen {
 
 	private int cardX;
 	private int cardY;
-	private int progressX;
-	private int progressY;
-	private int progressW;
-	private int volX;
-	private int volY;
-	private int volW;
 
-	private boolean draggingProgress = false;
-	private double localDragProgress = -1.0;
-	private long lastLiveSeekSentMs = 0L;
-	private boolean draggingVolume = false;
-	private double localDragVolume = -1.0;
-	private long lastLiveVolSentMs = 0L;
-
+	private ProgressSlider progressSlider;
+	private VolumeSlider volumeSlider;
 	private Button btnPlayToggle;
 	private Button btnMode;
-	private Button btnHudToggle;
-	private Button btnHudPos;
+	private ItemStack fallbackJukeboxIcon = null;
 
 	public DreamisleControlScreen(
 		JukeboxConfig config,
@@ -62,41 +62,20 @@ public final class DreamisleControlScreen extends Screen {
 		cardX = (width - CARD_W) / 2;
 		cardY = (height - CARD_H) / 2;
 
-		progressX = cardX + 20;
-		progressY = cardY + 124;
-		progressW = CARD_W - 40;
+		PlayerSnapshot snap = client.getSnapshot();
+		int innerX = cardX + 14;
+		int innerW = CARD_W - 28;
 
-		volX = cardX + 210;
-		volY = cardY + 156;
-		volW = 86;
+		// 进度条（原版 AbstractSliderButton）
+		double initProg = (snap.durationMs() > 0L)
+			? Math.max(0.0, Math.min(1.0, (double) snap.estimatedPositionMs() / snap.durationMs()))
+			: 0.0;
+		progressSlider = addRenderableWidget(new ProgressSlider(innerX, cardY + 100, innerW, 20, initProg));
 
-		// 顶部右侧：HUD 开关 / HUD 位置 / 重连
-		btnHudToggle = addRenderableWidget(
-			Button.builder(hudToggleLabel(), b -> {
-				config.hudEnabled = !config.hudEnabled;
-				config.save();
-				b.setMessage(hudToggleLabel());
-			}).bounds(cardX + CARD_W - 144, cardY + 11, 52, 18).build()
-		);
-
-		btnHudPos = addRenderableWidget(
-			Button.builder(hudPosLabel(), b -> {
-				config.hudPosition = config.hudPosition.next();
-				config.save();
-				b.setMessage(hudPosLabel());
-			}).bounds(cardX + CARD_W - 88, cardY + 11, 40, 18).build()
-		);
-
-		addRenderableWidget(
-			Button.builder(Component.translatable("screen.dreamislejukebox.reconnect"), b -> client.reconnect())
-				.bounds(cardX + CARD_W - 44, cardY + 11, 28, 18)
-				.build()
-		);
-
-		// 底部播控：模式 / 上一曲 / 播放暂停 / 下一曲
-		int ctrlY = cardY + 146;
+		// 播控行：模式 / 上一曲 / 播放暂停 / 下一曲 + 右侧原版音量滑块
+		int ctrlY = cardY + 126;
 		btnMode = addRenderableWidget(
-			Button.builder(modeLabel(client.getSnapshot().playMode()), b -> {
+			Button.builder(modeLabel(snap.playMode()), b -> {
 				String cur = client.getSnapshot().playMode();
 				String next = switch (cur) {
 					case "loop" -> "one";
@@ -104,34 +83,55 @@ public final class DreamisleControlScreen extends Screen {
 					default -> "loop";
 				};
 				client.sendSetPlayMode(next);
-			}).bounds(cardX + 20, ctrlY, 44, 22).build()
+			}).bounds(innerX, ctrlY, 44, 20).build()
 		);
 
 		addRenderableWidget(
 			Button.builder(Component.literal("⏮"), b -> client.sendPrev())
-				.bounds(cardX + 70, ctrlY, 32, 22)
+				.bounds(innerX + 48, ctrlY, 28, 20)
 				.build()
 		);
 
 		btnPlayToggle = addRenderableWidget(
-			Button.builder(playLabel(client.getSnapshot().playing()), b -> client.sendToggle())
-				.bounds(cardX + 106, ctrlY, 44, 22)
+			Button.builder(playLabel(snap.playing()), b -> client.sendToggle())
+				.bounds(innerX + 80, ctrlY, 42, 20)
 				.build()
 		);
 
 		addRenderableWidget(
 			Button.builder(Component.literal("⏭"), b -> client.sendNext())
-				.bounds(cardX + 154, ctrlY, 32, 22)
+				.bounds(innerX + 126, ctrlY, 28, 20)
 				.build()
 		);
 
-		// 底部：双行歌词开关
+		volumeSlider = addRenderableWidget(
+			new VolumeSlider(innerX + 160, ctrlY, innerW - 160, 20, snap.volume())
+		);
+
+		// HUD 选项行（全部使用原版 20px 按钮，均匀铺满 innerW = 292）
+		int optY = cardY + 152;
 		addRenderableWidget(
-			Button.builder(secondLineLabel(), b -> {
-				config.showSecondLine = !config.showSecondLine;
+			Button.builder(hudToggleLabel(), b -> {
+				config.hudEnabled = !config.hudEnabled;
 				config.save();
-				b.setMessage(secondLineLabel());
-			}).bounds(cardX + 20, cardY + CARD_H - 30, 82, 18).build()
+				b.setMessage(hudToggleLabel());
+			}).bounds(innerX, optY, 52, 20).build()
+		);
+
+		addRenderableWidget(
+			Button.builder(hudPosLabel(), b -> {
+				config.hudPosition = config.hudPosition.next();
+				config.save();
+				b.setMessage(hudPosLabel());
+			}).bounds(innerX + 56, optY, 60, 20).build()
+		);
+
+		addRenderableWidget(
+			Button.builder(lyricLinesLabel(), b -> {
+				config.toggleLyricLines();
+				config.save();
+				b.setMessage(lyricLinesLabel());
+			}).bounds(innerX + 120, optY, 60, 20).build()
 		);
 
 		addRenderableWidget(
@@ -139,7 +139,20 @@ public final class DreamisleControlScreen extends Screen {
 				config.showTrackToast = !config.showTrackToast;
 				config.save();
 				b.setMessage(toastLabel());
-			}).bounds(cardX + 108, cardY + CARD_H - 30, 82, 18).build()
+			}).bounds(innerX + 184, optY, 52, 20).build()
+		);
+
+		addRenderableWidget(
+			Button.builder(Component.translatable("screen.dreamislejukebox.reconnect"), b -> client.reconnect())
+				.bounds(innerX + 240, optY, innerW - 240, 20)
+				.build()
+		);
+
+		// 原版底部「完成」按钮
+		addRenderableWidget(
+			Button.builder(CommonComponents.GUI_DONE, b -> onClose())
+				.bounds(cardX + (CARD_W - 100) / 2, cardY + CARD_H - 30, 100, 20)
+				.build()
 		);
 
 		client.requestSnapshot();
@@ -155,201 +168,220 @@ public final class DreamisleControlScreen extends Screen {
 		if (btnMode != null) {
 			btnMode.setMessage(modeLabel(snap.playMode()));
 		}
+		if (progressSlider != null) {
+			progressSlider.syncFromSnapshot(snap);
+		}
+		if (volumeSlider != null) {
+			volumeSlider.syncFromSnapshot(snap);
+		}
 	}
 
 	@Override
 	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		// 保持游戏世界可见，仅铺极轻暗紫雾面
-		graphics.fill(0, 0, width, height, 0x4C0F0A16);
+		extractTransparentBackground(graphics);
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		PlayerSnapshot snap = client.getSnapshot();
 
-		// 主卡（Dreamisle 暗紫墨色轻透面板 + 细描边）
-		graphics.fill(cardX, cardY, cardX + CARD_W, cardY + CARD_H, 0xD4191324);
-		graphics.outline(cardX, cardY, CARD_W, CARD_H, 0x36FFFFFF);
-		graphics.fill(cardX + 14, cardY + 35, cardX + CARD_W - 14, cardY + 36, 0x1EFFFFFF);
+		// 原版 Minecraft 弹窗 9-slice 背景
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, POPUP_BG, cardX, cardY, CARD_W, CARD_H);
 
-		// 标题与连接态圆点
-		int dotColor = snap.connected() ? 0xFF4ADE80 : 0xFFF59E0B;
-		graphics.fill(cardX + 18, cardY + 17, cardX + 23, cardY + 22, dotColor);
-		graphics.text(font, "Dreamisle", cardX + 29, cardY + 16, 0xFFFDFBFF, false);
+		// 顶部标题栏：原版音符图标 + 标题 + 连接状态
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, MUSIC_NOTES_ICON, cardX + 14, cardY + 11, 12, 12);
+		graphics.text(font, this.title, cardX + 30, cardY + 13, 0xFFFFFFFF, true);
 
-		// 中部：封面 + 曲目信息 + 实时歌词
-		int coverSize = 62;
-		int cx = cardX + 20;
-		int cy = cardY + 46;
+		Component statusText = snap.connected()
+			? Component.translatable("screen.dreamislejukebox.status.connected", config.port)
+			: Component.translatable("screen.dreamislejukebox.status.disconnected", config.port);
+		int statusColor = snap.connected() ? 0xFF55FF55 : 0xFFFFAA00;
+		graphics.text(font, statusText, cardX + CARD_W - 14 - font.width(statusText), cardY + 13, statusColor, true);
+
+		// 原版风格分割线
+		graphics.fill(cardX + 14, cardY + 28, cardX + CARD_W - 14, cardY + 29, 0x55FFFFFF);
+
+		// 封面槽位（原版 widget/slot_frame）
+		int slotSize = 58;
+		int sx = cardX + 14;
+		int sy = cardY + 35;
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT_FRAME, sx, sy, slotSize, slotSize);
 		if (coverCache.hasCover() && snap.connected()) {
-			graphics.blit(CoverTextureCache.COVER_TEXTURE_ID, cx, cy, cx + coverSize, cy + coverSize, 0f, 1f, 0f, 1f);
-			graphics.outline(cx, cy, coverSize, coverSize, 0x38FFFFFF);
+			graphics.blit(
+				CoverTextureCache.COVER_TEXTURE_ID,
+				sx + 2, sy + 2, sx + slotSize - 2, sy + slotSize - 2,
+				0f, 1f, 0f, 1f
+			);
 		} else {
-			graphics.fill(cx, cy, cx + coverSize, cy + coverSize, 0xFF282036);
-			graphics.outline(cx, cy, coverSize, coverSize, 0x26FFFFFF);
-			graphics.centeredText(font, "♪", cx + coverSize / 2, cy + (coverSize - font.lineHeight) / 2, 0xFF9F96B0);
+			if (fallbackJukeboxIcon == null) {
+				fallbackJukeboxIcon = new ItemStack(Items.JUKEBOX);
+			}
+			graphics.pose().pushMatrix();
+			graphics.pose().translate(sx + 13, sy + 13);
+			graphics.pose().scale(2.0f, 2.0f);
+			graphics.item(fallbackJukeboxIcon, 0, 0);
+			graphics.pose().popMatrix();
 		}
 
-		int metaX = cx + coverSize + 14;
-		int metaMaxW = CARD_W - (metaX - cardX) - 18;
+		// 曲目信息与当前歌词
+		int metaX = sx + slotSize + 10;
+		int metaMaxW = CARD_W - (metaX - cardX) - 14;
 		if (!snap.connected()) {
 			String offline = Component.translatable("screen.dreamislejukebox.disconnected").getString();
-			String hint = "127.0.0.1:" + config.port;
-			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, offline, metaMaxW), metaX, cy + 12, 0xFFF59E0B, false);
-			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, hint, metaMaxW), metaX, cy + 28, 0xFFA59DB8, false);
+			String hint = "ws://" + config.host + ":" + config.port + "/ws";
+			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, offline, metaMaxW), metaX, sy + 12, 0xFFFFAA00, true);
+			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, hint, metaMaxW), metaX, sy + 28, 0xFFA0A0A0, true);
 		} else if (!snap.hasTrack()) {
 			String idle = Component.translatable("screen.dreamislejukebox.idle").getString();
-			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, idle, metaMaxW), metaX, cy + 20, 0xFFC5BDD4, false);
+			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, idle, metaMaxW), metaX, sy + 22, 0xFFA0A0A0, true);
 		} else {
-			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, snap.trackTitle(), metaMaxW), metaX, cy + 4, 0xFFFFFFFF, false);
+			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, snap.trackTitle(), metaMaxW), metaX, sy + 5, 0xFFFFFFFF, true);
 			String sub = snap.trackAlbum().isBlank()
 				? snap.trackArtist()
 				: snap.trackArtist() + " · " + snap.trackAlbum();
-			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, sub, metaMaxW), metaX, cy + 18, 0xFFB8AFC9, false);
+			graphics.text(font, DreamisleHudRenderer.trimToWidth(font, sub, metaMaxW), metaX, sy + 19, 0xFFA0A0A0, true);
+
 			String lyric = snap.lyricText().isBlank() ? snap.lyricSecondText() : snap.lyricText();
 			if (!lyric.isBlank()) {
-				graphics.text(font, DreamisleHudRenderer.trimToWidth(font, lyric, metaMaxW), metaX, cy + 38, 0xFFE5DCF2, false);
+				graphics.text(font, DreamisleHudRenderer.trimToWidth(font, lyric, metaMaxW), metaX, sy + 39, 0xFFFFFF55, true);
 			}
 		}
 
-		// 进度条（拖动时优先使用本地即时预览，悬停/拖动放大轨道与滑块）
-		long durMs = snap.durationMs();
-		float ratio;
-		long posMs;
-		if (draggingProgress && localDragProgress >= 0.0) {
-			ratio = (float) Math.max(0.0, Math.min(1.0, localDragProgress));
-			posMs = (durMs > 0L) ? Math.round(durMs * ratio) : 0L;
-		} else {
-			posMs = snap.estimatedPositionMs();
-			ratio = (durMs > 0L) ? Math.max(0f, Math.min(1f, (float) posMs / durMs)) : 0f;
+		// 每帧平滑更新进度滑块视觉位置（非拖动状态）
+		if (progressSlider != null) {
+			progressSlider.syncFromSnapshot(snap);
 		}
-		boolean hoverProgress = draggingProgress || isInProgressBar(mouseX, mouseY);
-		int trackTop = hoverProgress ? progressY - 1 : progressY;
-		int trackBottom = hoverProgress ? progressY + 4 : progressY + 3;
-		graphics.fill(progressX, trackTop, progressX + progressW, trackBottom, hoverProgress ? 0x52FFFFFF : 0x33FFFFFF);
-		int filledW = Math.round(progressW * ratio);
-		if (filledW > 0) {
-			graphics.fill(progressX, trackTop, progressX + filledW, trackBottom, 0xFFFFFFFF);
-		}
-		int knobX = progressX + filledW;
-		if (hoverProgress) {
-			graphics.fill(knobX - 2, progressY - 4, knobX + 3, progressY + 7, 0xFFFFFFFF);
-		} else {
-			graphics.fill(knobX - 1, progressY - 3, knobX + 2, progressY + 6, 0xFFFFFFFF);
-		}
-
-		String curStr = formatTime(posMs);
-		String durStr = formatTime(durMs);
-		graphics.text(font, curStr, progressX, progressY + 8, hoverProgress ? 0xFFD9D0EB : 0xFF9F96B0, false);
-		graphics.text(font, durStr, progressX + progressW - font.width(durStr), progressY + 8, 0xFF9F96B0, false);
-
-		// 音量条
-		double shownVol = (localDragVolume >= 0.0) ? localDragVolume : snap.volume();
-		int volPct = (int) Math.round(Math.max(0.0, Math.min(1.0, shownVol)) * 100.0);
-		String volText = "Vol " + volPct + "%";
-		boolean hoverVol = draggingVolume || isInVolumeBar(mouseX, mouseY);
-		graphics.text(font, volText, volX, volY - 12, hoverVol ? 0xFFE5DCF2 : 0xFFAFA7C0, false);
-		int volTop = hoverVol ? volY - 1 : volY;
-		int volBottom = hoverVol ? volY + 4 : volY + 3;
-		graphics.fill(volX, volTop, volX + volW, volBottom, hoverVol ? 0x52FFFFFF : 0x33FFFFFF);
-		int volFill = (int) Math.round(volW * Math.max(0.0, Math.min(1.0, shownVol)));
-		if (volFill > 0) {
-			graphics.fill(volX, volTop, volX + volFill, volBottom, 0xFFFFFFFF);
-		}
-		if (hoverVol) {
-			graphics.fill(volX + volFill - 2, volY - 3, volX + volFill + 3, volY + 6, 0xFFFFFFFF);
-		} else {
-			graphics.fill(volX + volFill - 1, volY - 2, volX + volFill + 2, volY + 5, 0xFFFFFFFF);
-		}
-
-		// 底部分隔线与端口提示
-		graphics.fill(cardX + 14, cardY + CARD_H - 36, cardX + CARD_W - 14, cardY + CARD_H - 35, 0x1AFFFFFF);
-		String portLabel = ":" + config.port;
-		graphics.text(font, portLabel, cardX + CARD_W - 20 - font.width(portLabel), cardY + CARD_H - 25, 0xFF837B96, false);
 
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 	}
 
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			if (isInProgressBar(event.x(), event.y())) {
-				setFocused(null);
-				setDragging(true);
-				draggingProgress = true;
-				updateProgressFromX(event.x(), true);
-				return true;
+	/**
+	 * 原版风格可拖动进度条（继承 AbstractSliderButton，具备原版贴图、悬停高亮、点击音效与键盘微调）。
+	 */
+	private final class ProgressSlider extends AbstractSliderButton {
+		private boolean userDragging = false;
+		private long lastSentMs = 0L;
+
+		ProgressSlider(int x, int y, int width, int height, double initialValue) {
+			super(x, y, width, height, Component.empty(), initialValue);
+			updateMessage();
+		}
+
+		void syncFromSnapshot(PlayerSnapshot snap) {
+			this.active = snap.connected() && snap.durationMs() > 0L;
+			if (!userDragging) {
+				long durMs = snap.durationMs();
+				long posMs = snap.estimatedPositionMs();
+				this.value = (durMs > 0L) ? Math.max(0.0, Math.min(1.0, (double) posMs / durMs)) : 0.0;
+				updateMessage();
 			}
-			if (isInVolumeBar(event.x(), event.y())) {
-				setFocused(null);
-				setDragging(true);
-				draggingVolume = true;
-				updateVolumeFromX(event.x(), true);
-				return true;
+		}
+
+		@Override
+		public void onClick(MouseButtonEvent event, boolean doubleClick) {
+			userDragging = true;
+			super.onClick(event, doubleClick);
+			sendCurrentSeek(true);
+		}
+
+		@Override
+		protected void onDrag(MouseButtonEvent event, double dx, double dy) {
+			userDragging = true;
+			super.onDrag(event, dx, dy);
+		}
+
+		@Override
+		public void onRelease(MouseButtonEvent event) {
+			super.onRelease(event);
+			if (userDragging) {
+				sendCurrentSeek(true);
+				userDragging = false;
 			}
 		}
-		return super.mouseClicked(event, doubleClick);
-	}
 
-	@Override
-	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-		if (draggingProgress) {
-			updateProgressFromX(event.x(), false);
-			return true;
+		@Override
+		protected void updateMessage() {
+			PlayerSnapshot snap = client.getSnapshot();
+			long durMs = snap.durationMs();
+			long shownMs = (durMs > 0L) ? Math.round(durMs * this.value) : 0L;
+			setMessage(Component.literal(formatTime(shownMs) + " / " + formatTime(durMs)));
 		}
-		if (draggingVolume) {
-			updateVolumeFromX(event.x(), false);
-			return true;
+
+		@Override
+		protected void applyValue() {
+			sendCurrentSeek(!userDragging);
 		}
-		return super.mouseDragged(event, dx, dy);
-	}
 
-	@Override
-	public boolean mouseReleased(MouseButtonEvent event) {
-		if (draggingProgress) {
-			updateProgressFromX(event.x(), true);
-			draggingProgress = false;
-			localDragProgress = -1.0;
-			setDragging(false);
-			return true;
-		}
-		if (draggingVolume) {
-			updateVolumeFromX(event.x(), true);
-			draggingVolume = false;
-			localDragVolume = -1.0;
-			setDragging(false);
-			return true;
-		}
-		return super.mouseReleased(event);
-	}
-
-	private boolean isInProgressBar(double mx, double my) {
-		return mx >= progressX - 6 && mx <= progressX + progressW + 6 && my >= progressY - 10 && my <= progressY + 12;
-	}
-
-	private boolean isInVolumeBar(double mx, double my) {
-		return mx >= volX - 6 && mx <= volX + volW + 6 && my >= volY - 10 && my <= volY + 12;
-	}
-
-	private void updateProgressFromX(double mx, boolean forceSend) {
-		PlayerSnapshot snap = client.getSnapshot();
-		if (!snap.connected() || snap.durationMs() <= 0L) return;
-		double ratio = Math.max(0.0, Math.min(1.0, (mx - progressX) / progressW));
-		localDragProgress = ratio;
-		long now = System.currentTimeMillis();
-		if (forceSend || now - lastLiveSeekSentMs >= 100L) {
-			lastLiveSeekSentMs = now;
-			client.sendSeek((snap.durationMs() / 1000.0) * ratio);
+		private void sendCurrentSeek(boolean force) {
+			PlayerSnapshot snap = client.getSnapshot();
+			if (!snap.connected() || snap.durationMs() <= 0L) return;
+			long now = System.currentTimeMillis();
+			if (force || now - lastSentMs >= 100L) {
+				lastSentMs = now;
+				client.sendSeek((snap.durationMs() / 1000.0) * this.value);
+			}
 		}
 	}
 
-	private void updateVolumeFromX(double mx, boolean forceSend) {
-		double ratio = Math.max(0.0, Math.min(1.0, (mx - volX) / volW));
-		localDragVolume = ratio;
-		long now = System.currentTimeMillis();
-		if (forceSend || now - lastLiveVolSentMs >= 80L) {
-			lastLiveVolSentMs = now;
-			client.sendSetVolume(ratio);
+	/**
+	 * 原版风格音量滑块（与 Minecraft 音乐与声音选项页保持完全一致）。
+	 */
+	private final class VolumeSlider extends AbstractSliderButton {
+		private boolean userDragging = false;
+		private long lastSentMs = 0L;
+
+		VolumeSlider(int x, int y, int width, int height, double initialValue) {
+			super(x, y, width, height, Component.empty(), Math.max(0.0, Math.min(1.0, initialValue)));
+			updateMessage();
+		}
+
+		void syncFromSnapshot(PlayerSnapshot snap) {
+			this.active = snap.connected();
+			if (!userDragging) {
+				this.value = Math.max(0.0, Math.min(1.0, snap.volume()));
+				updateMessage();
+			}
+		}
+
+		@Override
+		public void onClick(MouseButtonEvent event, boolean doubleClick) {
+			userDragging = true;
+			super.onClick(event, doubleClick);
+			sendCurrentVolume(true);
+		}
+
+		@Override
+		protected void onDrag(MouseButtonEvent event, double dx, double dy) {
+			userDragging = true;
+			super.onDrag(event, dx, dy);
+		}
+
+		@Override
+		public void onRelease(MouseButtonEvent event) {
+			super.onRelease(event);
+			if (userDragging) {
+				sendCurrentVolume(true);
+				userDragging = false;
+			}
+		}
+
+		@Override
+		protected void updateMessage() {
+			int pct = (int) Math.round(Math.max(0.0, Math.min(1.0, this.value)) * 100.0);
+			setMessage(Component.translatable("screen.dreamislejukebox.volume", pct));
+		}
+
+		@Override
+		protected void applyValue() {
+			sendCurrentVolume(!userDragging);
+		}
+
+		private void sendCurrentVolume(boolean force) {
+			long now = System.currentTimeMillis();
+			if (force || now - lastSentMs >= 80L) {
+				lastSentMs = now;
+				client.sendSetVolume(this.value);
+			}
 		}
 	}
 
@@ -363,9 +395,9 @@ public final class DreamisleControlScreen extends Screen {
 		return Component.translatable("screen.dreamislejukebox.pos." + config.hudPosition.name().toLowerCase());
 	}
 
-	private Component secondLineLabel() {
+	private Component lyricLinesLabel() {
 		return Component.translatable(
-			config.showSecondLine ? "screen.dreamislejukebox.dual.on" : "screen.dreamislejukebox.dual.off"
+			config.lyricLines == 4 ? "screen.dreamislejukebox.lines.4" : "screen.dreamislejukebox.lines.2"
 		);
 	}
 

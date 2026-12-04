@@ -12,14 +12,11 @@ import java.nio.file.Path;
 
 public final class JukeboxConfig {
 	public enum HudPosition {
-		BOTTOM_CENTER,
-		TOP_CENTER,
 		TOP_LEFT,
 		TOP_RIGHT;
 
 		public HudPosition next() {
-			HudPosition[] values = values();
-			return values[(ordinal() + 1) % values.length];
+			return (this == TOP_LEFT) ? TOP_RIGHT : TOP_LEFT;
 		}
 	}
 
@@ -31,10 +28,10 @@ public final class JukeboxConfig {
 	public int port = 23761;
 	public String token = "";
 	public boolean hudEnabled = true;
-	public HudPosition hudPosition = HudPosition.BOTTOM_CENTER;
-	public boolean showSecondLine = true;
+	public HudPosition hudPosition = HudPosition.TOP_RIGHT;
+	/** HUD 歌词行数：支持 2（双行）或 4（四行，默认） */
+	public int lyricLines = 4;
 	public boolean showTrackToast = true;
-	public float hudOpacity = 0.56f;
 
 	public static JukeboxConfig load() {
 		if (!Files.exists(CONFIG_PATH)) {
@@ -58,10 +55,12 @@ public final class JukeboxConfig {
 		if (host == null || host.isBlank()) host = "127.0.0.1";
 		if (port < 1024 || port > 65535) port = 23761;
 		if (token == null) token = "";
-		if (hudPosition == null) hudPosition = HudPosition.BOTTOM_CENTER;
-		if (!Float.isFinite(hudOpacity) || hudOpacity < 0.0f || hudOpacity > 0.95f) {
-			hudOpacity = 0.56f;
-		}
+		if (hudPosition == null) hudPosition = HudPosition.TOP_RIGHT;
+		lyricLines = (lyricLines == 2) ? 2 : 4;
+	}
+
+	public void toggleLyricLines() {
+		lyricLines = (lyricLines == 4) ? 2 : 4;
 	}
 
 	public void save() {

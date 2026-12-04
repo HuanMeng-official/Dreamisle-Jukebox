@@ -4,21 +4,35 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Dreamisle 风格游戏内歌词 HUD 与切歌角落气泡：
- * - 轻透暗紫墨色玻璃底 + 极细描边
- * - 支持原词 + 译文/下一句双行显示，以及逐字卡拉 OK 扫色高亮
+ * 原版 Minecraft 风格游戏内音乐 HUD（停靠左上角或右上角，完全透明无底框）：
+ * - 角落展示 96x96 旋转黑胶唱片（内嵌专辑封面，无封面时展示原版音乐唱片物品）
+ * - 唱片旁以右对齐方式悬浮显示四行或双行歌词（支持逐字卡拉 OK 扫色高亮与原版文字阴影）
  */
 public final class DreamisleHudRenderer {
-	private static final long TOAST_DURATION_MS = 4500L;
-	private static final long TOAST_FADE_MS = 450L;
+	private static final long TRACK_BANNER_DURATION_MS = 4500L;
+	private static final int MARGIN_X = 10;
+	private static final int MARGIN_Y = 10;
+	private static final int DISC_SIZE = 96;
+	private static final int GAP = 10;
+	private static final int LINE_STEP = 16;
+	private static final int MAX_TEXT_WIDTH = 240;
+
+	private record HudLine(String text, int color, boolean karaoke) {}
 
 	private final JukeboxConfig config;
 	private final DreamisleLinkClient client;
 	private final CoverTextureCache coverCache;
+
+	private float vinylAngleRad = 0f;
+	private long lastFrameNano = 0L;
+	private ItemStack fallbackDiscIcon = null;
 
 	public DreamisleHudRenderer(
 		JukeboxConfig config,
@@ -34,104 +48,173 @@ public final class DreamisleHudRenderer {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc == null || mc.gui == null || mc.gui.hud.isHidden()) return;
 		if (mc.gui.screen() instanceof DreamisleControlScreen) return;
+		if (!config.hudEnabled) return;
 
 		PlayerSnapshot snap = client.getSnapshot();
-		if (!snap.connected()) return;
+		if (!snap.connected() || !snap.hasTrack()) return;
 
-		if (config.hudEnabled) {
-			renderLyricsPill(graphics, mc.font, snap);
+		updateVinylRotation(snap.playing());
+		renderCornerJukeboxHud(graphics, mc.font, snap);
+	}
+
+	private void updateVinylRotation(boolean playing) {
+		long now = System.nanoTime();
+		if (lastFrameNano != 0L && playing) {
+			float dtSec = Math.min(0.1f, (now - lastFrameNano) / 1_000_000_000f);
+			// 每秒约旋转 45 度（约 8 秒一圈），大尺寸黑胶观感更沉稳流畅
+			vinylAngleRad = (vinylAngleRad + dtSec * 0.78f) % ((float) (Math.PI * 2.0));
 		}
-		if (config.showTrackToast) {
-			renderTrackToast(graphics, mc.font, snap);
+		lastFrameNano = now;
+	}
+
+	private void renderCornerJukeboxHud(GuiGraphicsExtractor graphics, Font font, PlayerSnapshot snap) {
+		List<HudLine> lines = buildHudLines(snap);
+		if (lines.isEmpty()) return;
+
+		int sw = graphics.guiWidth();
+		boolean alignRight = (config.hudPosition == JukeboxConfig.HudPosition.TOP_RIGHT);
+
+		// 96x96 旋转黑胶唱片（完全透明悬浮）
+		int discX = alignRight ? (sw - MARGIN_X - DISC_SIZE) : MARGIN_X;
+		int discY = MARGIN_Y;
+		renderVinylDisc(graphics, discX, discY, DISC_SIZE);
+
+		// 计算所有行的实际渲染宽度与整块右边界（无论左上还是右上，歌词文本统一居右对齐）
+		int maxLineW = 0;
+		List<HudLine> prepared = new ArrayList<>(lines.size());
+		int[] widths = new int[lines.size()];
+		for (int i = 0; i < lines.size(); i++) {
+			HudLine raw = lines.get(i);
+			boolean useKaraoke = raw.karaoke() && !snap.lyricWords().isEmpty();
+			if (useKaraoke && measureWordsWidth(font, snap.lyricWords()) > MAX_TEXT_WIDTH) {
+				useKaraoke = false;
+			}
+			String trimmed = useKaraoke ? raw.text() : trimToWidth(font, raw.text(), MAX_TEXT_WIDTH);
+			int w = useKaraoke ? measureWordsWidth(font, snap.lyricWords()) : font.width(trimmed);
+			prepared.add(new HudLine(trimmed, raw.color(), useKaraoke));
+			widths[i] = w;
+			if (w > maxLineW) maxLineW = w;
+		}
+
+		int textBlockW = Math.max(100, Math.min(MAX_TEXT_WIDTH, maxLineW));
+		int textRight = alignRight
+			? (discX - GAP)
+			: Math.min(sw - MARGIN_X, discX + DISC_SIZE + GAP + textBlockW);
+
+		int totalH = (prepared.size() - 1) * LINE_STEP + font.lineHeight;
+		int startY = discY + (DISC_SIZE - totalH) / 2;
+
+		for (int i = 0; i < prepared.size(); i++) {
+			HudLine line = prepared.get(i);
+			if (line.text().isEmpty() && !line.karaoke()) continue;
+			int y = startY + i * LINE_STEP;
+			int x = textRight - widths[i];
+			if (line.karaoke()) {
+				renderKaraokeLine(graphics, font, snap, x, y);
+			} else {
+				graphics.text(font, line.text(), x, y, line.color(), true);
+			}
 		}
 	}
 
-	private void renderLyricsPill(GuiGraphicsExtractor graphics, Font font, PlayerSnapshot snap) {
-		String mainLine = snap.lyricText();
-		String subLine = config.showSecondLine ? snap.lyricSecondText() : "";
-		boolean usingFallbackTrack = false;
+	private List<HudLine> buildHudLines(PlayerSnapshot snap) {
+		List<HudLine> out = new ArrayList<>(4);
+		boolean showTrackBanner =
+			config.showTrackToast &&
+			snap.trackChangedAtMs() > 0L &&
+			(System.currentTimeMillis() - snap.trackChangedAtMs()) <= TRACK_BANNER_DURATION_MS;
+		String trackBanner = "♪ " + snap.trackTitle() + (snap.trackArtist().isBlank() ? "" : " - " + snap.trackArtist());
 
-		if (mainLine == null || mainLine.isBlank()) {
-			if (!snap.hasTrack()) return;
-			// 无歌词时仅在播放中轻声显示歌名 · 歌手，暂停时收起不打扰画面
-			if (!snap.playing()) return;
-			mainLine = snap.trackTitle();
-			subLine = config.showSecondLine ? snap.trackArtist() : "";
-			usingFallbackTrack = true;
+		String cur = snap.lyricText() == null ? "" : snap.lyricText();
+		boolean hasLyric = !cur.isBlank();
+
+		if (!hasLyric) {
+			out.add(new HudLine(snap.trackTitle(), 0xFFFFFFFF, false));
+			if (!snap.trackArtist().isBlank()) {
+				out.add(new HudLine(snap.trackArtist(), 0xFFD0D0D0, false));
+			}
+			if (config.lyricLines == 4 && !snap.trackAlbum().isBlank()) {
+				out.add(new HudLine(snap.trackAlbum(), 0xFFA0A0A0, false));
+			}
+			return out;
 		}
 
-		int sw = graphics.guiWidth();
-		int sh = graphics.guiHeight();
-		int maxTextW = Math.max(160, Math.min(380, sw - 48));
-
-		String drawMain = trimToWidth(font, mainLine, maxTextW);
-		String drawSub = (subLine != null && !subLine.isBlank()) ? trimToWidth(font, subLine, maxTextW) : "";
-
-		int mainW = font.width(drawMain);
-		int subW = drawSub.isEmpty() ? 0 : font.width(drawSub);
-		int contentW = Math.max(mainW, subW);
-		int padX = 12;
-		int padY = 6;
-		int lineGap = drawSub.isEmpty() ? 0 : 3;
-		int boxW = contentW + padX * 2;
-		int boxH = padY * 2 + font.lineHeight + (drawSub.isEmpty() ? 0 : lineGap + font.lineHeight);
-
-		int x;
-		int y;
-		switch (config.hudPosition) {
-			case TOP_CENTER -> {
-				x = (sw - boxW) / 2;
-				y = 14;
+		if (config.lyricLines == 2) {
+			out.add(new HudLine(cur, 0xFFFFFFFF, true));
+			if (showTrackBanner) {
+				out.add(new HudLine(trackBanner, 0xFFFFFF55, false));
+			} else {
+				String second = !snap.lyricSecondText().isBlank()
+					? snap.lyricSecondText()
+					: (!snap.lyricNextText().isBlank() ? snap.lyricNextText() : snap.trackTitle());
+				out.add(new HudLine(second, 0xFFD0D0D0, false));
 			}
-			case TOP_LEFT -> {
-				x = 12;
-				y = 12;
-			}
-			case TOP_RIGHT -> {
-				x = sw - boxW - 12;
-				y = 12;
-			}
-			case BOTTOM_CENTER -> {
-				x = (sw - boxW) / 2;
-				y = sh - boxH - 64;
-			}
-			default -> {
-				x = (sw - boxW) / 2;
-				y = sh - boxH - 64;
-			}
+			return out;
 		}
 
-		int bgAlpha = Math.round(Math.max(0f, Math.min(0.92f, config.hudOpacity)) * 255f);
-		if (bgAlpha > 4) {
-			int bgColor = (bgAlpha << 24) | 0x16101E;
-			int borderAlpha = Math.min(255, Math.round(bgAlpha * 0.36f));
-			int borderColor = (borderAlpha << 24) | 0xFFFFFF;
-			graphics.fill(x, y, x + boxW, y + boxH, bgColor);
-			graphics.outline(x, y, boxW, boxH, borderColor);
+		// 四行模式：
+		// - 有翻译：上一句 / 当前句(卡拉OK) / 当前译文 / 下一句
+		// - 无翻译：上一句 / 当前句(卡拉OK) / 下一句 / 下下句
+		String prev = snap.lyricPrevText() == null ? "" : snap.lyricPrevText();
+		String trans = snap.lyricTranslation() == null ? "" : snap.lyricTranslation();
+		String next = snap.lyricNextText() == null ? "" : snap.lyricNextText();
+		String next2 = snap.lyricNext2Text() == null ? "" : snap.lyricNext2Text();
+
+		// 兼容旧版未传扩展字段时，从 secondText 回退
+		if (trans.isBlank() && next.isBlank() && !snap.lyricSecondText().isBlank()) {
+			next = snap.lyricSecondText();
 		}
 
-		int mainX = (config.hudPosition == JukeboxConfig.HudPosition.TOP_LEFT)
-			? x + padX
-			: (config.hudPosition == JukeboxConfig.HudPosition.TOP_RIGHT)
-				? x + boxW - padX - mainW
-				: x + (boxW - mainW) / 2;
-		int mainY = y + padY;
-
-		if (!usingFallbackTrack && !snap.lyricWords().isEmpty() && drawMain.equals(mainLine)) {
-			renderKaraokeLine(graphics, font, snap, mainX, mainY);
+		if (showTrackBanner && prev.isBlank()) {
+			out.add(new HudLine(trackBanner, 0xFFFFFF55, false));
 		} else {
-			graphics.text(font, drawMain, mainX, mainY, 0xFFFDFBFF, true);
+			out.add(new HudLine(prev, 0xFF949494, false));
 		}
+		out.add(new HudLine(cur, 0xFFFFFFFF, true));
 
-		if (!drawSub.isEmpty()) {
-			int subX = (config.hudPosition == JukeboxConfig.HudPosition.TOP_LEFT)
-				? x + padX
-				: (config.hudPosition == JukeboxConfig.HudPosition.TOP_RIGHT)
-					? x + boxW - padX - subW
-					: x + (boxW - subW) / 2;
-			int subY = mainY + font.lineHeight + lineGap;
-			graphics.text(font, drawSub, subX, subY, 0xFFC5BDD4, true);
+		if (!trans.isBlank()) {
+			out.add(new HudLine(trans, 0xFFDCDCDC, false));
+			out.add(new HudLine(next, 0xFF9A9A9A, false));
+		} else {
+			out.add(new HudLine(next, 0xFFC8C8C8, false));
+			out.add(new HudLine(next2, 0xFF949494, false));
 		}
+		return out;
+	}
+
+	private void renderVinylDisc(GuiGraphicsExtractor graphics, int x, int y, int size) {
+		if (coverCache.hasCover()) {
+			float cx = x + size / 2.0f;
+			float cy = y + size / 2.0f;
+			graphics.pose().pushMatrix();
+			graphics.pose().rotateAbout(vinylAngleRad, cx, cy);
+			graphics.blit(
+				CoverTextureCache.VINYL_TEXTURE_ID,
+				x, y, x + size, y + size,
+				0f, 1f, 0f, 1f
+			);
+			graphics.pose().popMatrix();
+		} else {
+			if (fallbackDiscIcon == null) {
+				fallbackDiscIcon = new ItemStack(Items.MUSIC_DISC_CAT);
+			}
+			float cx = x + size / 2.0f;
+			float cy = y + size / 2.0f;
+			graphics.pose().pushMatrix();
+			graphics.pose().rotateAbout(vinylAngleRad, cx, cy);
+			graphics.pose().translate(x, y);
+			graphics.pose().scale(size / 16.0f, size / 16.0f);
+			graphics.item(fallbackDiscIcon, 0, 0);
+			graphics.pose().popMatrix();
+		}
+	}
+
+	private int measureWordsWidth(Font font, List<PlayerSnapshot.LyricWord> words) {
+		int total = 0;
+		for (PlayerSnapshot.LyricWord w : words) {
+			total += font.width(w.text());
+		}
+		return total;
 	}
 
 	private void renderKaraokeLine(
@@ -150,13 +233,12 @@ public final class DreamisleHudRenderer {
 			if (posMs >= w.endTimeMs()) {
 				graphics.text(font, txt, cursorX, y, 0xFFFFFFFF, true);
 			} else if (posMs <= w.timeMs()) {
-				graphics.text(font, txt, cursorX, y, 0xFF9F96B0, true);
+				graphics.text(font, txt, cursorX, y, 0xFFA8A8A8, true);
 			} else {
-				// 正在扫过的字用纯白柔高亮，并用 scissor 做平滑进度切分
 				float frac = (w.endTimeMs() > w.timeMs())
 					? Math.max(0f, Math.min(1f, (float) (posMs - w.timeMs()) / (w.endTimeMs() - w.timeMs())))
 					: 1f;
-				graphics.text(font, txt, cursorX, y, 0xFF9F96B0, true);
+				graphics.text(font, txt, cursorX, y, 0xFFA8A8A8, true);
 				int splitW = Math.max(1, Math.round(wWidth * frac));
 				graphics.enableScissor(cursorX, y - 2, cursorX + splitW, y + font.lineHeight + 2);
 				graphics.text(font, txt, cursorX, y, 0xFFFFFFFF, true);
@@ -164,52 +246,6 @@ public final class DreamisleHudRenderer {
 			}
 			cursorX += wWidth;
 		}
-	}
-
-	private void renderTrackToast(GuiGraphicsExtractor graphics, Font font, PlayerSnapshot snap) {
-		if (!snap.hasTrack() || snap.trackChangedAtMs() <= 0L) return;
-		long age = System.currentTimeMillis() - snap.trackChangedAtMs();
-		if (age < 0L || age > TOAST_DURATION_MS) return;
-
-		float alpha = 1.0f;
-		if (age < TOAST_FADE_MS) {
-			alpha = (float) age / TOAST_FADE_MS;
-		} else if (age > TOAST_DURATION_MS - TOAST_FADE_MS) {
-			alpha = (float) (TOAST_DURATION_MS - age) / TOAST_FADE_MS;
-		}
-		alpha = Math.max(0f, Math.min(1f, alpha));
-		if (alpha <= 0.04f) return;
-
-		int sw = graphics.guiWidth();
-		int coverSize = 26;
-		String title = trimToWidth(font, snap.trackTitle(), 148);
-		String artist = trimToWidth(font, snap.trackArtist(), 148);
-		int textW = Math.max(font.width(title), font.width(artist));
-		int boxW = 10 + coverSize + 8 + textW + 12;
-		int boxH = 38;
-		int x = sw - boxW - 12;
-		int y = (config.hudPosition == JukeboxConfig.HudPosition.TOP_RIGHT) ? 54 : 12;
-
-		int bgA = Math.round(alpha * 185f);
-		int bdA = Math.round(alpha * 48f);
-		int t1A = Math.round(alpha * 255f);
-		int t2A = Math.round(alpha * 190f);
-
-		graphics.fill(x, y, x + boxW, y + boxH, (bgA << 24) | 0x181222);
-		graphics.outline(x, y, boxW, boxH, (bdA << 24) | 0xFFFFFF);
-
-		int cx = x + 8;
-		int cy = y + (boxH - coverSize) / 2;
-		if (coverCache.hasCover()) {
-			graphics.blit(CoverTextureCache.COVER_TEXTURE_ID, cx, cy, cx + coverSize, cy + coverSize, 0f, 1f, 0f, 1f);
-		} else {
-			graphics.fill(cx, cy, cx + coverSize, cy + coverSize, (bgA << 24) | 0x2B2238);
-			graphics.centeredText(font, "♪", cx + coverSize / 2, cy + (coverSize - font.lineHeight) / 2, (t2A << 24) | 0xFFFFFF);
-		}
-
-		int tx = cx + coverSize + 8;
-		graphics.text(font, title, tx, y + 8, (t1A << 24) | 0xFFFFFF, false);
-		graphics.text(font, artist, tx, y + 20, (t2A << 24) | 0xC6BED6, false);
 	}
 
 	static String trimToWidth(Font font, String text, int maxWidth) {

@@ -11,7 +11,6 @@ public class DreamisleJukebox implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
-		
 	}
 
 	public static Identifier id(String path) {

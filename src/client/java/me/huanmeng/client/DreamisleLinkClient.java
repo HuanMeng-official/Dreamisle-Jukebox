@@ -133,6 +133,10 @@ public final class DreamisleLinkClient {
 				prev.trackAlbum(),
 				prev.lyricText(),
 				prev.lyricSecondText(),
+				prev.lyricPrevText(),
+				prev.lyricTranslation(),
+				prev.lyricNextText(),
+				prev.lyricNext2Text(),
 				prev.lyricWords(),
 				prev.trackChangedAtMs()
 			));
@@ -159,6 +163,10 @@ public final class DreamisleLinkClient {
 				prev.trackAlbum(),
 				prev.lyricText(),
 				prev.lyricSecondText(),
+				prev.lyricPrevText(),
+				prev.lyricTranslation(),
+				prev.lyricNextText(),
+				prev.lyricNext2Text(),
 				prev.lyricWords(),
 				prev.trackChangedAtMs()
 			));
@@ -318,11 +326,19 @@ public final class DreamisleLinkClient {
 
 				String lyricText = "";
 				String lyricSecond = "";
+				String lyricPrev = "";
+				String lyricTranslation = "";
+				String lyricNext = "";
+				String lyricNext2 = "";
 				List<PlayerSnapshot.LyricWord> words = List.of();
 				if (root.has("lyric") && root.get("lyric").isJsonObject()) {
 					JsonObject lyr = root.getAsJsonObject("lyric");
 					lyricText = getString(lyr, "text", "");
 					lyricSecond = getString(lyr, "secondText", "");
+					lyricPrev = getString(lyr, "prevText", "");
+					lyricTranslation = getString(lyr, "translation", "");
+					lyricNext = getString(lyr, "nextText", "");
+					lyricNext2 = getString(lyr, "next2Text", "");
 					words = parseWords(lyr.get("words"));
 				}
 
@@ -340,6 +356,10 @@ public final class DreamisleLinkClient {
 					track.album,
 					lyricText,
 					lyricSecond,
+					lyricPrev,
+					lyricTranslation,
+					lyricNext,
+					lyricNext2,
 					words,
 					changedAt
 				);
@@ -373,6 +393,10 @@ public final class DreamisleLinkClient {
 					track.album,
 					trackChanged ? "" : prev.lyricText(),
 					trackChanged ? "" : prev.lyricSecondText(),
+					trackChanged ? "" : prev.lyricPrevText(),
+					trackChanged ? "" : prev.lyricTranslation(),
+					trackChanged ? "" : prev.lyricNextText(),
+					trackChanged ? "" : prev.lyricNext2Text(),
 					trackChanged ? List.of() : prev.lyricWords(),
 					changedAt
 				);
@@ -385,6 +409,10 @@ public final class DreamisleLinkClient {
 				}
 				String text = getString(root, "text", "");
 				String secondText = getString(root, "secondText", "");
+				String prevText = getString(root, "prevText", "");
+				String translation = getString(root, "translation", "");
+				String nextText = getString(root, "nextText", "");
+				String next2Text = getString(root, "next2Text", "");
 				List<PlayerSnapshot.LyricWord> words = parseWords(root.get("words"));
 				snapshotRef.set(new PlayerSnapshot(
 					true,
@@ -400,6 +428,10 @@ public final class DreamisleLinkClient {
 					prev.trackAlbum(),
 					text,
 					secondText,
+					prevText,
+					translation,
+					nextText,
+					next2Text,
 					words,
 					prev.trackChangedAtMs()
 				));

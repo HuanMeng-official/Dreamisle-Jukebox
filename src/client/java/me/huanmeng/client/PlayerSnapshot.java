@@ -16,6 +16,10 @@ public record PlayerSnapshot(
 	String trackAlbum,
 	String lyricText,
 	String lyricSecondText,
+	String lyricPrevText,
+	String lyricTranslation,
+	String lyricNextText,
+	String lyricNext2Text,
 	List<LyricWord> lyricWords,
 	long trackChangedAtMs
 ) {
@@ -29,6 +33,10 @@ public record PlayerSnapshot(
 		0L,
 		1.0,
 		"loop",
+		"",
+		"",
+		"",
+		"",
 		"",
 		"",
 		"",
