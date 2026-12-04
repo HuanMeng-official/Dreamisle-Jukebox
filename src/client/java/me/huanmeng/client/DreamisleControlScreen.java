@@ -28,8 +28,11 @@ public final class DreamisleControlScreen extends Screen {
 	private int volW;
 
 	private boolean draggingProgress = false;
+	private double localDragProgress = -1.0;
+	private long lastLiveSeekSentMs = 0L;
 	private boolean draggingVolume = false;
 	private double localDragVolume = -1.0;
+	private long lastLiveVolSentMs = 0L;
 
 	private Button btnPlayToggle;
 	private Button btnMode;
@@ -208,34 +211,55 @@ public final class DreamisleControlScreen extends Screen {
 			}
 		}
 
-		// 进度条
-		long posMs = snap.estimatedPositionMs();
+		// 进度条（拖动时优先使用本地即时预览，悬停/拖动放大轨道与滑块）
 		long durMs = snap.durationMs();
-		float ratio = (durMs > 0L) ? Math.max(0f, Math.min(1f, (float) posMs / durMs)) : 0f;
-		graphics.fill(progressX, progressY, progressX + progressW, progressY + 3, 0x33FFFFFF);
+		float ratio;
+		long posMs;
+		if (draggingProgress && localDragProgress >= 0.0) {
+			ratio = (float) Math.max(0.0, Math.min(1.0, localDragProgress));
+			posMs = (durMs > 0L) ? Math.round(durMs * ratio) : 0L;
+		} else {
+			posMs = snap.estimatedPositionMs();
+			ratio = (durMs > 0L) ? Math.max(0f, Math.min(1f, (float) posMs / durMs)) : 0f;
+		}
+		boolean hoverProgress = draggingProgress || isInProgressBar(mouseX, mouseY);
+		int trackTop = hoverProgress ? progressY - 1 : progressY;
+		int trackBottom = hoverProgress ? progressY + 4 : progressY + 3;
+		graphics.fill(progressX, trackTop, progressX + progressW, trackBottom, hoverProgress ? 0x52FFFFFF : 0x33FFFFFF);
 		int filledW = Math.round(progressW * ratio);
 		if (filledW > 0) {
-			graphics.fill(progressX, progressY, progressX + filledW, progressY + 3, 0xFFFFFFFF);
+			graphics.fill(progressX, trackTop, progressX + filledW, trackBottom, 0xFFFFFFFF);
 		}
 		int knobX = progressX + filledW;
-		graphics.fill(knobX - 1, progressY - 3, knobX + 2, progressY + 6, 0xFFFFFFFF);
+		if (hoverProgress) {
+			graphics.fill(knobX - 2, progressY - 4, knobX + 3, progressY + 7, 0xFFFFFFFF);
+		} else {
+			graphics.fill(knobX - 1, progressY - 3, knobX + 2, progressY + 6, 0xFFFFFFFF);
+		}
 
 		String curStr = formatTime(posMs);
 		String durStr = formatTime(durMs);
-		graphics.text(font, curStr, progressX, progressY + 7, 0xFF9F96B0, false);
-		graphics.text(font, durStr, progressX + progressW - font.width(durStr), progressY + 7, 0xFF9F96B0, false);
+		graphics.text(font, curStr, progressX, progressY + 8, hoverProgress ? 0xFFD9D0EB : 0xFF9F96B0, false);
+		graphics.text(font, durStr, progressX + progressW - font.width(durStr), progressY + 8, 0xFF9F96B0, false);
 
 		// 音量条
 		double shownVol = (localDragVolume >= 0.0) ? localDragVolume : snap.volume();
 		int volPct = (int) Math.round(Math.max(0.0, Math.min(1.0, shownVol)) * 100.0);
 		String volText = "Vol " + volPct + "%";
-		graphics.text(font, volText, volX, volY - 12, 0xFFAFA7C0, false);
-		graphics.fill(volX, volY, volX + volW, volY + 3, 0x33FFFFFF);
+		boolean hoverVol = draggingVolume || isInVolumeBar(mouseX, mouseY);
+		graphics.text(font, volText, volX, volY - 12, hoverVol ? 0xFFE5DCF2 : 0xFFAFA7C0, false);
+		int volTop = hoverVol ? volY - 1 : volY;
+		int volBottom = hoverVol ? volY + 4 : volY + 3;
+		graphics.fill(volX, volTop, volX + volW, volBottom, hoverVol ? 0x52FFFFFF : 0x33FFFFFF);
 		int volFill = (int) Math.round(volW * Math.max(0.0, Math.min(1.0, shownVol)));
 		if (volFill > 0) {
-			graphics.fill(volX, volY, volX + volFill, volY + 3, 0xFFFFFFFF);
+			graphics.fill(volX, volTop, volX + volFill, volBottom, 0xFFFFFFFF);
 		}
-		graphics.fill(volX + volFill - 1, volY - 2, volX + volFill + 2, volY + 5, 0xFFFFFFFF);
+		if (hoverVol) {
+			graphics.fill(volX + volFill - 2, volY - 3, volX + volFill + 3, volY + 6, 0xFFFFFFFF);
+		} else {
+			graphics.fill(volX + volFill - 1, volY - 2, volX + volFill + 2, volY + 5, 0xFFFFFFFF);
+		}
 
 		// 底部分隔线与端口提示
 		graphics.fill(cardX + 14, cardY + CARD_H - 36, cardX + CARD_W - 14, cardY + CARD_H - 35, 0x1AFFFFFF);
@@ -249,13 +273,17 @@ public final class DreamisleControlScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (event.button() == 0) {
 			if (isInProgressBar(event.x(), event.y())) {
+				setFocused(null);
+				setDragging(true);
 				draggingProgress = true;
-				seekAtX(event.x());
+				updateProgressFromX(event.x(), true);
 				return true;
 			}
 			if (isInVolumeBar(event.x(), event.y())) {
+				setFocused(null);
+				setDragging(true);
 				draggingVolume = true;
-				setVolumeAtX(event.x());
+				updateVolumeFromX(event.x(), true);
 				return true;
 			}
 		}
@@ -265,11 +293,11 @@ public final class DreamisleControlScreen extends Screen {
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
 		if (draggingProgress) {
-			seekAtX(event.x());
+			updateProgressFromX(event.x(), false);
 			return true;
 		}
 		if (draggingVolume) {
-			setVolumeAtX(event.x());
+			updateVolumeFromX(event.x(), false);
 			return true;
 		}
 		return super.mouseDragged(event, dx, dy);
@@ -277,33 +305,51 @@ public final class DreamisleControlScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
-		draggingProgress = false;
+		if (draggingProgress) {
+			updateProgressFromX(event.x(), true);
+			draggingProgress = false;
+			localDragProgress = -1.0;
+			setDragging(false);
+			return true;
+		}
 		if (draggingVolume) {
+			updateVolumeFromX(event.x(), true);
 			draggingVolume = false;
 			localDragVolume = -1.0;
+			setDragging(false);
+			return true;
 		}
 		return super.mouseReleased(event);
 	}
 
 	private boolean isInProgressBar(double mx, double my) {
-		return mx >= progressX - 4 && mx <= progressX + progressW + 4 && my >= progressY - 6 && my <= progressY + 9;
+		return mx >= progressX - 6 && mx <= progressX + progressW + 6 && my >= progressY - 10 && my <= progressY + 12;
 	}
 
 	private boolean isInVolumeBar(double mx, double my) {
-		return mx >= volX - 4 && mx <= volX + volW + 4 && my >= volY - 6 && my <= volY + 9;
+		return mx >= volX - 6 && mx <= volX + volW + 6 && my >= volY - 10 && my <= volY + 12;
 	}
 
-	private void seekAtX(double mx) {
+	private void updateProgressFromX(double mx, boolean forceSend) {
 		PlayerSnapshot snap = client.getSnapshot();
 		if (!snap.connected() || snap.durationMs() <= 0L) return;
 		double ratio = Math.max(0.0, Math.min(1.0, (mx - progressX) / progressW));
-		client.sendSeek((snap.durationMs() / 1000.0) * ratio);
+		localDragProgress = ratio;
+		long now = System.currentTimeMillis();
+		if (forceSend || now - lastLiveSeekSentMs >= 100L) {
+			lastLiveSeekSentMs = now;
+			client.sendSeek((snap.durationMs() / 1000.0) * ratio);
+		}
 	}
 
-	private void setVolumeAtX(double mx) {
+	private void updateVolumeFromX(double mx, boolean forceSend) {
 		double ratio = Math.max(0.0, Math.min(1.0, (mx - volX) / volW));
 		localDragVolume = ratio;
-		client.sendSetVolume(ratio);
+		long now = System.currentTimeMillis();
+		if (forceSend || now - lastLiveVolSentMs >= 80L) {
+			lastLiveVolSentMs = now;
+			client.sendSetVolume(ratio);
+		}
 	}
 
 	private Component hudToggleLabel() {

@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -40,6 +41,8 @@ public final class DreamisleLinkClient {
 	private final AtomicReference<WebSocket> socketRef = new AtomicReference<>(null);
 	private final AtomicBoolean stopped = new AtomicBoolean(false);
 	private final AtomicBoolean connecting = new AtomicBoolean(false);
+	private final ConcurrentLinkedQueue<String> sendQueue = new ConcurrentLinkedQueue<>();
+	private final AtomicBoolean sendInProgress = new AtomicBoolean(false);
 
 	private int reconnectAttempt = 0;
 	private ScheduledFuture<?> reconnectFuture = null;
@@ -110,12 +113,56 @@ public final class DreamisleLinkClient {
 
 	public void sendSeek(double seconds) {
 		if (!Double.isFinite(seconds) || seconds < 0) return;
+		PlayerSnapshot prev = snapshotRef.get();
+		if (prev.connected()) {
+			long clampedMs = Math.round(seconds * 1000.0);
+			if (prev.durationMs() > 0L) {
+				clampedMs = Math.min(prev.durationMs(), Math.max(0L, clampedMs));
+			}
+			snapshotRef.set(new PlayerSnapshot(
+				prev.connected(),
+				prev.playing(),
+				clampedMs,
+				prev.durationMs(),
+				System.currentTimeMillis(),
+				prev.volume(),
+				prev.playMode(),
+				prev.trackUri(),
+				prev.trackTitle(),
+				prev.trackArtist(),
+				prev.trackAlbum(),
+				prev.lyricText(),
+				prev.lyricSecondText(),
+				prev.lyricWords(),
+				prev.trackChangedAtMs()
+			));
+		}
 		sendCommand("seek", Map.of("seconds", seconds));
 	}
 
 	public void sendSetVolume(double volume) {
 		if (!Double.isFinite(volume)) return;
 		double clamped = Math.max(0.0, Math.min(1.0, volume));
+		PlayerSnapshot prev = snapshotRef.get();
+		if (prev.connected()) {
+			snapshotRef.set(new PlayerSnapshot(
+				prev.connected(),
+				prev.playing(),
+				prev.currentTimeMs(),
+				prev.durationMs(),
+				prev.receivedAtMs(),
+				clamped,
+				prev.playMode(),
+				prev.trackUri(),
+				prev.trackTitle(),
+				prev.trackArtist(),
+				prev.trackAlbum(),
+				prev.lyricText(),
+				prev.lyricSecondText(),
+				prev.lyricWords(),
+				prev.trackChangedAtMs()
+			));
+		}
 		sendCommand("setVolume", Map.of("volume", clamped));
 	}
 
@@ -129,8 +176,7 @@ public final class DreamisleLinkClient {
 	}
 
 	private void sendCommand(String action, Map<String, Object> extra) {
-		WebSocket ws = socketRef.get();
-		if (ws == null) return;
+		if (socketRef.get() == null) return;
 		JsonObject obj = new JsonObject();
 		obj.addProperty("type", "cmd");
 		obj.addProperty("action", action);
@@ -142,9 +188,43 @@ public final class DreamisleLinkClient {
 				else if (v != null) obj.addProperty(entry.getKey(), v.toString());
 			}
 		}
+		// 串行化入队发送，避免 java.net.http.WebSocket 并发 sendText 触发 IllegalStateException: Send pending
+		while (sendQueue.size() >= 64) {
+			sendQueue.poll();
+		}
+		sendQueue.offer(GSON.toJson(obj));
+		drainSendQueue();
+	}
+
+	private void drainSendQueue() {
+		WebSocket ws = socketRef.get();
+		if (ws == null) {
+			sendQueue.clear();
+			sendInProgress.set(false);
+			return;
+		}
+		if (!sendInProgress.compareAndSet(false, true)) return;
+		String next = sendQueue.poll();
+		if (next == null) {
+			sendInProgress.set(false);
+			if (!sendQueue.isEmpty()) {
+				drainSendQueue();
+			}
+			return;
+		}
 		try {
-			ws.sendText(GSON.toJson(obj), true);
-		} catch (Exception ignored) {
+			ws.sendText(next, true).whenComplete((ignored, err) -> {
+				sendInProgress.set(false);
+				if (err != null) {
+					DreamisleJukebox.LOGGER.debug("WebSocket sendText failed: {}", err.getMessage());
+				}
+				if (!sendQueue.isEmpty() && socketRef.get() != null) {
+					drainSendQueue();
+				}
+			});
+		} catch (Exception e) {
+			sendInProgress.set(false);
+			DreamisleJukebox.LOGGER.debug("WebSocket sendText threw: {}", e.getMessage());
 		}
 	}
 
@@ -186,6 +266,8 @@ public final class DreamisleLinkClient {
 	}
 
 	private void closeActiveSocket() {
+		sendQueue.clear();
+		sendInProgress.set(false);
 		WebSocket ws = socketRef.getAndSet(null);
 		if (ws != null) {
 			try {

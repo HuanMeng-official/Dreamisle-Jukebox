@@ -59,7 +59,7 @@ public final class CoverTextureCache {
 			byte[] bytes = Base64.getDecoder().decode(pngBase64);
 			decoded = NativeImage.read(bytes);
 		} catch (Exception e) {
-			DreamisleJukebox.LOGGER.debug("Failed to decode Dreamisle cover PNG", e);
+			DreamisleJukebox.LOGGER.warn("Failed to decode Dreamisle cover PNG", e);
 			return;
 		}
 
@@ -72,14 +72,11 @@ public final class CoverTextureCache {
 		lastKey = key;
 		mc.execute(() -> {
 			try {
-				DynamicTexture prev = activeTexture;
 				DynamicTexture next = new DynamicTexture(() -> "dreamislejukebox_cover", decoded);
+				// TextureManager.register 会自动安全释放并关闭同 ID 的旧纹理
 				mc.getTextureManager().register(COVER_TEXTURE_ID, next);
 				activeTexture = next;
 				hasCover = true;
-				if (prev != null) {
-					prev.close();
-				}
 			} catch (Exception e) {
 				decoded.close();
 				DreamisleJukebox.LOGGER.warn("Failed to upload Dreamisle cover texture", e);
