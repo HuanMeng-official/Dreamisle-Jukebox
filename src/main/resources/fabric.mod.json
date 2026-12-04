@@ -3,7 +3,7 @@
 	"id": "dreamislejukebox",
 	"version": "${version}",
 	"name": "Dreamisle Jukebox",
-	"description": "",
+	"description": "In-game lyrics HUD, album cover toast, and playback controls synced with Dreamisle via Dreamisle Link.",
 	"authors": [
 		"HuanMeng-official"
 	],
@@ -13,7 +13,7 @@
 	},
 	"license": "MIT",
 	"icon": "assets/dreamislejukebox/icon.png",
-	"environment": "*",
+	"environment": "client",
 	"entrypoints": {
 		"main": [
 			"me.huanmeng.DreamisleJukebox"
