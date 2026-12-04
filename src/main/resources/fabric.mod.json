@@ -1,0 +1,31 @@
+{
+	"schemaVersion": 1,
+	"id": "dreamislejukebox",
+	"version": "${version}",
+	"name": "Dreamisle Jukebox",
+	"description": "",
+	"authors": [
+		"HuanMeng-official"
+	],
+	"contact": {
+		"homepage": "",
+		"sources": ""
+	},
+	"license": "MIT",
+	"icon": "assets/dreamislejukebox/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"me.huanmeng.DreamisleJukebox"
+		],
+		"client": [
+			"me.huanmeng.client.DreamisleJukeboxClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
